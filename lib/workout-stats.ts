@@ -1,8 +1,20 @@
 import { prisma } from "./prisma";
 import { calculate1RM } from "./workout-parser";
 import { fromKg, type WeightUnit } from "./units";
-import { localDateInTz, todayInTz, dayBoundsInTz } from "./time";
+import {
+  localDateInTz,
+  todayInTz,
+  dayBoundsInTz,
+  shiftCalendarDate,
+} from "./time";
 import { lookupMuscleGroup } from "./default-exercises";
+import {
+  MUSCLE_REGIONS,
+  MUSCLE_REGION_META,
+  lookupMuscleRegion,
+  type MuscleRegionId,
+} from "./muscle-regions";
+import { formatSetSummary } from "./services/workouts";
 
 export interface ExerciseSummaryStats {
   exerciseId: string;
@@ -390,6 +402,474 @@ export async function getWorkoutMacroSummary(
     displayUnit,
     muscleGroups,
     recentWorkouts,
+  };
+}
+
+export type ProgressStatus = "up" | "flat" | "down" | "baseline" | "idle";
+
+export interface ExerciseHistoryPoint {
+  date: string;
+  topWeight: number;
+  top1RM: number;
+  volume: number;
+  bestReps: number;
+  totalReps: number;
+}
+
+export interface ExerciseProgressItem {
+  exerciseId: string;
+  name: string;
+  currentSets: number;
+  previousSets: number;
+  currentTopSet: string | null;
+  previousTopSet: string | null;
+  current1RM: number | null;
+  previous1RM: number | null;
+  currentVolume: number;
+  previousVolume: number;
+  strengthDeltaPct: number | null;
+  volumeDeltaPct: number | null;
+  strengthStatus: ProgressStatus;
+  volumeStatus: ProgressStatus;
+  isBodyweightOnly: boolean;
+  history: ExerciseHistoryPoint[];
+}
+
+export interface MuscleRegionProgress {
+  id: MuscleRegionId;
+  label: string;
+  shortLabel: string;
+  side: "front" | "back";
+  currentSets: number;
+  previousSets: number;
+  currentVolume: number;
+  previousVolume: number;
+  strengthDeltaPct: number | null;
+  volumeDeltaPct: number | null;
+  strengthStatus: ProgressStatus;
+  volumeStatus: ProgressStatus;
+  matchedExercisesCount: number;
+  exercises: ExerciseProgressItem[];
+}
+
+export interface WorkoutMuscleProgress {
+  displayUnit: WeightUnit;
+  window: {
+    currentFrom: string;
+    currentTo: string;
+    previousFrom: string;
+    previousTo: string;
+  };
+  totals: {
+    strength: Record<ProgressStatus, number>;
+    volume: Record<ProgressStatus, number>;
+  };
+  hasAnyData: boolean;
+  regions: MuscleRegionProgress[];
+}
+
+interface RawSetEntry {
+  weight: number;
+  reps: number;
+  isBodyweight: boolean;
+}
+
+interface WindowBucket {
+  sets: RawSetEntry[];
+  best1RMKg: number;
+  bestReps: number;
+  totalVolumeKg: number;
+  totalReps: number;
+}
+
+function createWindowBucket(): WindowBucket {
+  return {
+    sets: [],
+    best1RMKg: 0,
+    bestReps: 0,
+    totalVolumeKg: 0,
+    totalReps: 0,
+  };
+}
+
+function round1(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
+function statusFor(deltaPct: number | null, currentSets: number): ProgressStatus {
+  if (deltaPct !== null) {
+    if (deltaPct >= 0.5) return "up";
+    if (deltaPct <= -0.5) return "down";
+    return "flat";
+  }
+  return currentSets > 0 ? "baseline" : "idle";
+}
+
+function pickTopSet(
+  sets: RawSetEntry[],
+  displayUnit: WeightUnit,
+): string | null {
+  if (sets.length === 0) return null;
+  const hasPositiveWeight = sets.some((s) => s.weight > 0);
+  let best = sets[0];
+  let bestScore = hasPositiveWeight
+    ? calculate1RM(Math.max(0, best.weight), best.reps)
+    : best.reps;
+
+  for (let i = 1; i < sets.length; i++) {
+    const s = sets[i];
+    const score = hasPositiveWeight
+      ? calculate1RM(Math.max(0, s.weight), s.reps)
+      : s.reps;
+    if (
+      score > bestScore ||
+      (score === bestScore &&
+        (s.weight > best.weight ||
+          (s.weight === best.weight && s.reps > best.reps)))
+    ) {
+      best = s;
+      bestScore = score;
+    }
+  }
+  return formatSetSummary(best, displayUnit);
+}
+
+/**
+ * Computes week-over-week muscle-region progressive overload (rolling 7d vs
+ * prior 7d) plus 90-day per-exercise progression history for charts.
+ */
+export async function getWorkoutMuscleProgress(
+  userId: string,
+  displayUnit: WeightUnit = "kg",
+  timezone: string = "UTC",
+  anchorDate?: string,
+): Promise<WorkoutMuscleProgress> {
+  const anchor = anchorDate ?? todayInTz(timezone);
+  const currentFrom = shiftCalendarDate(anchor, -6);
+  const currentTo = anchor;
+  const previousFrom = shiftCalendarDate(anchor, -13);
+  const previousTo = shiftCalendarDate(anchor, -7);
+  const historyFrom = shiftCalendarDate(anchor, -89);
+
+  const workouts = await prisma.workout.findMany({
+    where: {
+      userId,
+      date: {
+        gte: dayBoundsInTz(historyFrom, timezone).start,
+        lt: dayBoundsInTz(anchor, timezone).end,
+      },
+    },
+    include: {
+      exercises: {
+        include: {
+          exercise: true,
+          sets: { orderBy: { setNumber: "asc" } },
+        },
+      },
+    },
+    orderBy: { date: "asc" },
+  });
+
+  type ExerciseAccumulator = {
+    exerciseId: string;
+    name: string;
+    region: MuscleRegionId | null;
+    current: WindowBucket;
+    previous: WindowBucket;
+    historyByDate: Map<
+      string,
+      {
+        topWeightKg: number;
+        top1RMKg: number;
+        volumeKg: number;
+        bestReps: number;
+        totalReps: number;
+      }
+    >;
+  };
+
+  const byExercise = new Map<string, ExerciseAccumulator>();
+
+  for (const w of workouts) {
+    const workoutDate = localDateInTz(w.date, timezone);
+    const inCurrent = workoutDate >= currentFrom && workoutDate <= currentTo;
+    const inPrevious = workoutDate >= previousFrom && workoutDate <= previousTo;
+
+    for (const we of w.exercises) {
+      const workingSets = we.sets.filter((s) => !s.isWarmup);
+      if (workingSets.length === 0) continue;
+
+      let acc = byExercise.get(we.exerciseId);
+      if (!acc) {
+        acc = {
+          exerciseId: we.exerciseId,
+          name: we.exercise.name,
+          region: lookupMuscleRegion(
+            we.exercise.name,
+            we.exercise.muscleGroup,
+          ),
+          current: createWindowBucket(),
+          previous: createWindowBucket(),
+          historyByDate: new Map(),
+        };
+        byExercise.set(we.exerciseId, acc);
+      }
+
+      let dayEntry = acc.historyByDate.get(workoutDate);
+      if (!dayEntry) {
+        dayEntry = {
+          topWeightKg: 0,
+          top1RMKg: 0,
+          volumeKg: 0,
+          bestReps: 0,
+          totalReps: 0,
+        };
+        acc.historyByDate.set(workoutDate, dayEntry);
+      }
+
+      const targetBucket = inCurrent
+        ? acc.current
+        : inPrevious
+          ? acc.previous
+          : null;
+
+      for (const s of workingSets) {
+        const effectiveWeightKg = Math.max(0, s.weight);
+        const est1RMKg = calculate1RM(effectiveWeightKg, s.reps);
+        const volKg = effectiveWeightKg * s.reps;
+
+        if (effectiveWeightKg > dayEntry.topWeightKg) {
+          dayEntry.topWeightKg = effectiveWeightKg;
+        }
+        if (est1RMKg > dayEntry.top1RMKg) {
+          dayEntry.top1RMKg = est1RMKg;
+        }
+        dayEntry.volumeKg += volKg;
+        dayEntry.totalReps += s.reps;
+        if (s.reps > dayEntry.bestReps) {
+          dayEntry.bestReps = s.reps;
+        }
+
+        if (targetBucket) {
+          targetBucket.sets.push({
+            weight: s.weight,
+            reps: s.reps,
+            isBodyweight: s.isBodyweight,
+          });
+          if (est1RMKg > targetBucket.best1RMKg) {
+            targetBucket.best1RMKg = est1RMKg;
+          }
+          if (s.reps > targetBucket.bestReps) {
+            targetBucket.bestReps = s.reps;
+          }
+          targetBucket.totalVolumeKg += volKg;
+          targetBucket.totalReps += s.reps;
+        }
+      }
+    }
+  }
+
+  const exercisesByRegion = new Map<
+    MuscleRegionId,
+    Array<{
+      item: ExerciseProgressItem;
+      curVolumeKg: number;
+      prevVolumeKg: number;
+      curReps: number;
+      prevReps: number;
+    }>
+  >();
+  for (const id of MUSCLE_REGIONS) {
+    exercisesByRegion.set(id, []);
+  }
+
+  for (const acc of byExercise.values()) {
+    if (!acc.region) continue;
+    const currentSets = acc.current.sets.length;
+    const previousSets = acc.previous.sets.length;
+    if (currentSets === 0 && previousSets === 0) continue;
+
+    const allWindowSets = [...acc.current.sets, ...acc.previous.sets];
+    const isBodyweightOnly = allWindowSets.every(
+      (s) => Math.max(0, s.weight) === 0,
+    );
+
+    let strengthDeltaPct: number | null = null;
+    let volumeDeltaPct: number | null = null;
+
+    if (isBodyweightOnly) {
+      if (acc.current.bestReps > 0 && acc.previous.bestReps > 0) {
+        strengthDeltaPct = round1(
+          ((acc.current.bestReps - acc.previous.bestReps) /
+            acc.previous.bestReps) *
+            100,
+        );
+      }
+      if (acc.current.totalReps > 0 && acc.previous.totalReps > 0) {
+        volumeDeltaPct = round1(
+          ((acc.current.totalReps - acc.previous.totalReps) /
+            acc.previous.totalReps) *
+            100,
+        );
+      }
+    } else {
+      if (acc.current.best1RMKg > 0 && acc.previous.best1RMKg > 0) {
+        strengthDeltaPct = round1(
+          ((acc.current.best1RMKg - acc.previous.best1RMKg) /
+            acc.previous.best1RMKg) *
+            100,
+        );
+      }
+      if (acc.current.totalVolumeKg > 0 && acc.previous.totalVolumeKg > 0) {
+        volumeDeltaPct = round1(
+          ((acc.current.totalVolumeKg - acc.previous.totalVolumeKg) /
+            acc.previous.totalVolumeKg) *
+            100,
+        );
+      }
+    }
+
+    const history: ExerciseHistoryPoint[] = Array.from(
+      acc.historyByDate.entries(),
+    )
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-12)
+      .map(([date, h]) => ({
+        date,
+        topWeight: fromKg(h.topWeightKg, displayUnit),
+        top1RM: fromKg(h.top1RMKg, displayUnit),
+        volume: fromKg(h.volumeKg, displayUnit),
+        bestReps: h.bestReps,
+        totalReps: h.totalReps,
+      }));
+
+    const item: ExerciseProgressItem = {
+      exerciseId: acc.exerciseId,
+      name: acc.name,
+      currentSets,
+      previousSets,
+      currentTopSet: pickTopSet(acc.current.sets, displayUnit),
+      previousTopSet: pickTopSet(acc.previous.sets, displayUnit),
+      current1RM:
+        acc.current.best1RMKg > 0
+          ? fromKg(acc.current.best1RMKg, displayUnit)
+          : null,
+      previous1RM:
+        acc.previous.best1RMKg > 0
+          ? fromKg(acc.previous.best1RMKg, displayUnit)
+          : null,
+      currentVolume: fromKg(acc.current.totalVolumeKg, displayUnit),
+      previousVolume: fromKg(acc.previous.totalVolumeKg, displayUnit),
+      strengthDeltaPct,
+      volumeDeltaPct,
+      strengthStatus: statusFor(strengthDeltaPct, currentSets),
+      volumeStatus: statusFor(volumeDeltaPct, currentSets),
+      isBodyweightOnly,
+      history,
+    };
+
+    exercisesByRegion.get(acc.region)!.push({
+      item,
+      curVolumeKg: acc.current.totalVolumeKg,
+      prevVolumeKg: acc.previous.totalVolumeKg,
+      curReps: acc.current.totalReps,
+      prevReps: acc.previous.totalReps,
+    });
+  }
+
+  const emptyCounts = (): Record<ProgressStatus, number> => ({
+    up: 0,
+    flat: 0,
+    down: 0,
+    baseline: 0,
+    idle: 0,
+  });
+  const strengthTotals = emptyCounts();
+  const volumeTotals = emptyCounts();
+
+  const regions: MuscleRegionProgress[] = MUSCLE_REGIONS.map((id) => {
+    const meta = MUSCLE_REGION_META[id];
+    const entries = exercisesByRegion.get(id)!;
+    entries.sort(
+      (a, b) =>
+        b.item.currentSets - a.item.currentSets ||
+        b.item.previousSets - a.item.previousSets ||
+        a.item.name.localeCompare(b.item.name),
+    );
+
+    const exercises = entries.map((e) => e.item);
+    const currentSets = exercises.reduce((sum, e) => sum + e.currentSets, 0);
+    const previousSets = exercises.reduce((sum, e) => sum + e.previousSets, 0);
+    const curVolKg = entries.reduce((sum, e) => sum + e.curVolumeKg, 0);
+    const prevVolKg = entries.reduce((sum, e) => sum + e.prevVolumeKg, 0);
+    const curReps = entries.reduce((sum, e) => sum + e.curReps, 0);
+    const prevReps = entries.reduce((sum, e) => sum + e.prevReps, 0);
+
+    const matchedStrength = exercises
+      .map((e) => e.strengthDeltaPct)
+      .filter((d): d is number => d !== null);
+
+    const strengthDeltaPct =
+      matchedStrength.length > 0
+        ? round1(
+            matchedStrength.reduce((sum, d) => sum + d, 0) /
+              matchedStrength.length,
+          )
+        : null;
+
+    let volumeDeltaPct: number | null = null;
+    if (curVolKg > 0 && prevVolKg > 0) {
+      volumeDeltaPct = round1(((curVolKg - prevVolKg) / prevVolKg) * 100);
+    } else if (
+      exercises.length > 0 &&
+      exercises.every((e) => e.isBodyweightOnly) &&
+      curReps > 0 &&
+      prevReps > 0
+    ) {
+      volumeDeltaPct = round1(((curReps - prevReps) / prevReps) * 100);
+    }
+
+    const strengthStatus = statusFor(strengthDeltaPct, currentSets);
+    const volumeStatus = statusFor(volumeDeltaPct, currentSets);
+    strengthTotals[strengthStatus] += 1;
+    volumeTotals[volumeStatus] += 1;
+
+    return {
+      id,
+      label: meta.label,
+      shortLabel: meta.shortLabel,
+      side: meta.side,
+      currentSets,
+      previousSets,
+      currentVolume: fromKg(curVolKg, displayUnit),
+      previousVolume: fromKg(prevVolKg, displayUnit),
+      strengthDeltaPct,
+      volumeDeltaPct,
+      strengthStatus,
+      volumeStatus,
+      matchedExercisesCount: matchedStrength.length,
+      exercises,
+    };
+  });
+
+  const hasAnyData = regions.some(
+    (r) => r.currentSets > 0 || r.previousSets > 0,
+  );
+
+  return {
+    displayUnit,
+    window: {
+      currentFrom,
+      currentTo,
+      previousFrom,
+      previousTo,
+    },
+    totals: {
+      strength: strengthTotals,
+      volume: volumeTotals,
+    },
+    hasAnyData,
+    regions,
   };
 }
 

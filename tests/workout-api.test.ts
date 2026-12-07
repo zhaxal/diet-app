@@ -13,6 +13,7 @@ import {
 import { POST as importWorkouts } from "../app/api/workouts/import/route";
 import { GET as exportWorkouts } from "../app/api/workouts/export/route";
 import { GET as getWorkoutSummary } from "../app/api/workouts/summary/route";
+import { GET as getWorkoutProgress } from "../app/api/workouts/progress/route";
 import { GET as listExercises } from "../app/api/exercises/route";
 import { GET as getExerciseHistory } from "../app/api/exercises/[id]/history/route";
 import { createUser, request, withId } from "./helpers";
@@ -335,4 +336,31 @@ Assisted Dips
     withId("missing-id"),
   );
   assert.equal(unknownHist.status, 404);
+
+  // Weekly muscle progress endpoint auth, validation, and payload shape
+  const unauthProg = await getWorkoutProgress(
+    request("GET", "/api/workouts/progress"),
+  );
+  assert.equal(unauthProg.status, 401);
+
+  const badProg = await getWorkoutProgress(
+    request("GET", "/api/workouts/progress?date=not-a-date", {
+      token: user.token,
+    }),
+  );
+  assert.equal(badProg.status, 422);
+
+  const okProg = await getWorkoutProgress(
+    request("GET", `/api/workouts/progress?date=${today}`, {
+      token: user.token,
+    }),
+  );
+  assert.equal(okProg.status, 200);
+  const { progress } = await okProg.json();
+  assert.equal(progress.hasAnyData, true);
+  assert.equal(progress.regions.length, 10);
+  const triceps = progress.regions.find((r: { id: string }) => r.id === "triceps");
+  assert.ok(triceps);
+  assert.equal(triceps.currentSets, 1);
+  assert.equal(triceps.strengthStatus, "baseline");
 });

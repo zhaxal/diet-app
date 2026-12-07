@@ -4,7 +4,6 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import {
   Copy,
   Plus,
-  ChevronRight,
   Search,
   SlidersHorizontal,
   X,
@@ -33,7 +32,6 @@ import {
 } from "@/lib/workout-cache";
 import RestTimer from "./RestTimer";
 import WorkoutNoteEditor from "./WorkoutNoteEditor";
-import ExerciseHistoryModal from "./ExerciseHistoryModal";
 import { AlertDialog, Dialog } from "./Dialog";
 import { WorkoutDaySkeleton } from "./DayLoadingSkeleton";
 
@@ -126,7 +124,6 @@ export default function WorkoutCard({
   const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "unsaved">(
     initial.saveStatus,
   );
-  const [activeExerciseId, setActiveExerciseId] = useState<string | null>(null);
 
   // Grace period before displaying skeleton: if data arrives within 100ms,
   // do not flash an abrupt skeleton mid-transition.
@@ -157,7 +154,6 @@ export default function WorkoutCard({
     setSaveStatus(next.saveStatus);
     setConfirmDelete(false);
     setShowDetails(false);
-    setActiveExerciseId(null);
   }
 
   useEffect(() => {
@@ -736,59 +732,12 @@ export default function WorkoutCard({
         </div>
       </div>
 
-      {/* Main Body. Deliberately uneven rhythm, not a repeated gap: the
-          chips/warning banner are a live reflection of the note below them
-          and sit close to it (hair), while the toolbar is a new zone —
-          actions on the note, not more of it — and gets a wider gap (base). */}
+      {/* Main Body */}
       <div className="flex flex-1 flex-col p-3">
-          {/* Exercise Badges in single horizontal scroll strip */}
-          {parsedPreview.exercises.length > 0 && (
-            <div
-              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-fade-x pb-1.5 border-b"
-              style={{ borderColor: "var(--line-soft)" }}
-            >
-              {parsedPreview.exercises.map((ex, idx) => {
-                const stat = exerciseStats[ex.normalized];
-                const resolvedId =
-                  stat?.exerciseId ??
-                  suggestedExercises.find((s) => s.normalized === ex.normalized)?.id ??
-                  null;
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    disabled={!resolvedId}
-                    onClick={() => {
-                      if (resolvedId) setActiveExerciseId(resolvedId);
-                    }}
-                    aria-label={
-                      resolvedId
-                        ? `View history for ${ex.name}`
-                        : `${ex.name} (history available after saving)`
-                    }
-                    className={`flex items-center gap-1 rounded px-2 py-0.5 text-2xs border shrink-0 text-left transition-colors ${
-                      resolvedId ? "hover:border-accent" : "opacity-80 cursor-default"
-                    }`}
-                    style={{ background: "var(--panel-2)", borderColor: "var(--line)" }}
-                  >
-                    <span
-                      className={`font-semibold ${ex.sets.length > 0 ? "text-ink" : "text-warn"}`}
-                    >
-                      {ex.name}
-                    </span>
-                    {resolvedId && (
-                      <ChevronRight size={10} className="text-ink-faint" aria-hidden="true" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
           {/* Inline syntax reassurance when raw note has text but no exercises parsed */}
           {rawNote.trim().length > 0 && parsedPreview.exercises.length === 0 && (
             <div
-              className="flex items-center justify-between gap-2 rounded px-2.5 py-1.5 text-2xs border"
+              className="mb-1.5 flex items-center justify-between gap-2 rounded px-2.5 py-1.5 text-2xs border"
               style={{ background: "var(--panel-2)", borderColor: "var(--line)" }}
             >
               <span className="text-warn">
@@ -1049,15 +998,6 @@ export default function WorkoutCard({
             </div>
           )}
         </Dialog>
-
-      {/* Exercise History Modal. Always rendered (not gated on
-          activeExerciseId) — ExerciseHistoryModal retains the last id it
-          was given so its own Dialog can animate out on close. */}
-      <ExerciseHistoryModal
-        exerciseId={activeExerciseId}
-        onClose={() => setActiveExerciseId(null)}
-        unit={weightUnit}
-      />
     </div>
   );
 }

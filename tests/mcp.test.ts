@@ -99,6 +99,7 @@ test("MCP tools/list returns lookup_barcode and other essential tools", async ()
   assert.ok(toolNames.includes("log_meal"));
   assert.ok(toolNames.includes("search_products"));
   assert.ok(toolNames.includes("get_summary"));
+  assert.ok(toolNames.includes("get_workout_progress"));
 });
 
 test("MCP resources/list returns standard live resources", async () => {
@@ -321,6 +322,29 @@ test("MCP handles ping, rejects prototype tool names cleanly, and rejects empty 
   assert.equal(payload.logs[0].weightKg, 80);
   assert.ok(payload.logs[0].weight > 176 && payload.logs[0].weight < 177);
 
+  // get_workout_progress works via MCP tool surface
+  const prevBench = await callTool(user.apiKey, "log_workout", {
+    date: "2026-09-02",
+    title: "Push",
+    note: "Bench Press\n- 80kg x 8",
+  });
+  assert.match(prevBench, /Bench Press/);
+  const curBench = await callTool(user.apiKey, "log_workout", {
+    date: "2026-09-10",
+    title: "Push",
+    note: "Bench Press\n- 85kg x 8",
+  });
+  assert.match(curBench, /Bench Press/);
+
+  const progText = await callTool(user.apiKey, "get_workout_progress", {
+    date: "2026-09-14",
+  });
+  assert.match(progText, /Weekly Muscle Progress/);
+  assert.match(progText, /Chest:/);
+  assert.match(progText, /Bench Press:/);
+
+  await prisma.workout.deleteMany({ where: { userId: user.id } });
+  await prisma.exercise.deleteMany({ where: { userId: user.id } });
   await prisma.weightLog.deleteMany({ where: { userId: user.id } });
   await prisma.user.delete({ where: { id: user.id } });
 });

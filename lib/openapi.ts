@@ -1072,6 +1072,29 @@ export function buildOpenApiDocument(baseUrl?: string) {
           },
         },
       },
+      "/workouts/progress": {
+        get: {
+          tags: ["Workouts"],
+          summary: "Weekly muscle-region progressive overload comparison (7d vs prior 7d) and lift histories",
+          parameters: [
+            {
+              name: "date",
+              in: "query",
+              required: false,
+              schema: { type: "string", example: "2026-09-11" },
+              description: "Optional anchor date (YYYY-MM-DD in user timezone); defaults to today",
+            },
+          ],
+          responses: {
+            "200": jsonResponse("Weekly muscle progress", {
+              type: "object",
+              properties: { progress: { type: "object" } },
+            }),
+            "401": unauthorizedResp,
+            "422": validationResp,
+          },
+        },
+      },
       "/exercises": {
         get: {
           tags: ["Workouts"],

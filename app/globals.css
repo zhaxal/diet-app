@@ -709,22 +709,36 @@ body {
 
    The highlight layer carries the field's background and border, because the
    textarea on top of it must be transparent to show it through. */
+.note-editor {
+  background: var(--panel-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 0.25rem;
+  overflow: hidden;
+  transition: border-color 150ms ease;
+}
+
 .note-editor__highlight,
 .note-editor__input {
+  box-sizing: border-box;
   margin: 0;
   padding: 0.75rem;
-  border: 1px solid transparent;
-  border-radius: 0.25rem;
+  border: 0;
+  border-radius: 0;
   font-family:
     ui-monospace, "SFMono-Regular", "SF Mono", Menlo, "Cascadia Mono",
     "Segoe UI Mono", Consolas, "Liberation Mono", monospace;
   font-size: 1rem;
+  font-weight: 400;
+  font-style: normal;
   line-height: 1.625;
   letter-spacing: normal;
+  word-spacing: normal;
+  font-kerning: none;
+  font-variant-ligatures: none;
   tab-size: 2;
   white-space: pre-wrap;
   overflow-wrap: break-word;
-  scrollbar-gutter: stable;
+  word-break: break-word;
 }
 
 @media (min-width: 640px) {
@@ -739,9 +753,10 @@ body {
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  background: var(--panel-2);
-  border-color: var(--line-soft);
+  background: transparent;
   color: var(--ink-dim);
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .note-editor__input {
@@ -753,60 +768,62 @@ body {
   z-index: 1;
   background: transparent;
   color: transparent;
+  -webkit-text-fill-color: transparent;
   caret-color: var(--ink);
   outline: none;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .note-editor__input::placeholder {
   color: var(--ink-faint);
+  -webkit-text-fill-color: var(--ink-faint);
   opacity: 0.6;
 }
 
 /* The selection has to be translucent — it is painted in the textarea's layer,
-   over glyphs that live in the one below. */
+   over glyphs that live in the one below — and keep transparent glyphs so
+   selected text never doubles over the <pre> layer. */
 .note-editor__input::selection {
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
 }
 
-/* The accent focus border every other field carries, moved to the layer that
-   draws the border. `focus-within` because the textarea is the only thing in
-   the wrapper that can take focus. */
-.note-editor:focus-within .note-editor__highlight {
+/* The accent focus border every other field carries, on the outer wrapper
+   because the textarea and highlight layers carry no border of their own. */
+.note-editor:focus-within {
   border-color: var(--accent);
 }
 
 /* Token roles. No hue is introduced for syntax: the note is read tonally, the
    way every other reading in this instrument is — names and figures in ink,
    the annotation layer (units, bullets, separators, comments) in faint ink,
-   prose in dim. Amber stays the one signal colour and means what it means
-   everywhere else. */
+   prose in dim. Weight/style stay 400/normal so <pre> glyphs never shift
+   advance width relative to the transparent <textarea>; emphasis uses a subtle
+   text-shadow that takes zero horizontal space. */
 .syn-heading {
   color: var(--ink);
-  font-weight: 700;
+  text-shadow: 0.45px 0 0 currentColor;
 }
 .syn-exercise {
   color: var(--ink);
-  font-weight: 600;
+  text-shadow: 0.35px 0 0 currentColor;
 }
 .syn-weight {
   color: var(--ink);
-  font-weight: 600;
+  text-shadow: 0.3px 0 0 currentColor;
 }
 .syn-reps {
   color: var(--ink);
 }
 .syn-unit,
-.syn-marker {
+.syn-marker,
+.syn-comment {
   color: var(--ink-faint);
 }
 .syn-rpe,
-.syn-tag {
-  color: var(--ink-dim);
-}
-.syn-comment {
-  color: var(--ink-faint);
-  font-style: italic;
-}
+.syn-tag,
 .syn-note,
 .syn-text {
   color: var(--ink-dim);

@@ -52,17 +52,28 @@ export default function WorkoutNoteEditor({
     [value, weightUnit],
   );
 
-  const syncScroll = useCallback(() => {
+  const syncMetricsAndScroll = useCallback(() => {
     const input = textareaRef.current;
     const highlight = highlightRef.current;
     if (!input || !highlight) return;
     highlight.scrollTop = input.scrollTop;
     highlight.scrollLeft = input.scrollLeft;
+    const scrollbarWidth = Math.max(0, input.offsetWidth - input.clientWidth);
+    highlight.style.paddingRight =
+      scrollbarWidth > 0 ? `calc(0.75rem + ${scrollbarWidth}px)` : "";
   }, [textareaRef]);
 
   // Typing at the bottom edge scrolls the textarea without always firing a
-  // scroll event, so the layers are re-aligned on every value change too.
-  useLayoutEffect(syncScroll, [value, syncScroll]);
+  // scroll event, and window/manual resizing or scrollbar appearance changes
+  // the inner text width — keep both layers aligned.
+  useLayoutEffect(() => {
+    syncMetricsAndScroll();
+    const input = textareaRef.current;
+    if (!input || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncMetricsAndScroll);
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, [value, syncMetricsAndScroll, textareaRef]);
 
   return (
     <div className="note-editor relative flex-1 mt-1">
@@ -88,7 +99,11 @@ export default function WorkoutNoteEditor({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
-        onScroll={syncScroll}
+        onScroll={syncMetricsAndScroll}
+        onSelect={syncMetricsAndScroll}
+        onKeyUp={syncMetricsAndScroll}
+        onMouseUp={syncMetricsAndScroll}
+        onTouchEnd={syncMetricsAndScroll}
         placeholder={placeholder}
         spellCheck={false}
         aria-label="Workout note markdown"

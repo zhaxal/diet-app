@@ -208,6 +208,10 @@ export const workoutSummarySchema = z.object({
   days: z.coerce.number().int().min(1).max(365).optional().default(30),
 });
 
+export const workoutProgressSchema = z.object({
+  date: calendarDate.optional(),
+});
+
 export const ARG_SCHEMAS = new Map<string, z.ZodTypeAny>([
   ["log_meal", logMealSchema],
   ["get_summary", dateArgSchema],
@@ -230,6 +234,7 @@ export const ARG_SCHEMAS = new Map<string, z.ZodTypeAny>([
   ["import_workouts", importWorkoutsSchema],
   ["export_workouts", exportWorkoutsSchema],
   ["get_workout_summary", workoutSummarySchema],
+  ["get_workout_progress", workoutProgressSchema],
 ]);
 
 const nutrientProps = {
@@ -546,6 +551,16 @@ export const TOOLS = [
       type: "object",
       properties: {
         days: { type: "integer", minimum: 1, maximum: 365, description: "Timeframe in days (default: 30)" },
+      },
+    },
+  },
+  {
+    name: "get_workout_progress",
+    description: "Get week-over-week progressive overload by muscle region (rolling 7 days vs prior 7 days), including strength (est. 1RM) % and volume % changes plus top sets per exercise.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        date: { type: "string", description: "Optional anchor date (YYYY-MM-DD) — defaults to today" },
       },
     },
   },

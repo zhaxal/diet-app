@@ -1,3 +1,4 @@
+import { type MuscleRegionId } from "./muscle-regions";
 import { type QuantityUnit, type ServingUnit, type WeightUnit } from "./units";
 // Thin fetch wrapper for the browser UI. Relies on the httpOnly auth cookie
 // (sent automatically for same-origin requests), so no token handling here.
@@ -422,6 +423,11 @@ export const api = {
       };
     }>(`/api/workouts/summary?days=${days}`),
 
+  getWorkoutProgress: (date?: string) =>
+    request<{ progress: WorkoutMuscleProgress }>(
+      `/api/workouts/progress${date ? `?date=${encodeURIComponent(date)}` : ""}`,
+    ),
+
   importWorkouts: (data: {
     markdown?: string;
     workouts?: Array<{ date: string; title?: string; note: string }>;
@@ -501,5 +507,68 @@ export interface ExerciseStats {
   bestWeightKg: number;
   best1RMKg: number;
   totalSetsLogged: number;
+}
+
+export type ProgressStatus = "up" | "flat" | "down" | "baseline" | "idle";
+
+export interface ExerciseHistoryPoint {
+  date: string;
+  topWeight: number;
+  top1RM: number;
+  volume: number;
+  bestReps: number;
+  totalReps: number;
+}
+
+export interface ExerciseProgressItem {
+  exerciseId: string;
+  name: string;
+  currentSets: number;
+  previousSets: number;
+  currentTopSet: string | null;
+  previousTopSet: string | null;
+  current1RM: number | null;
+  previous1RM: number | null;
+  currentVolume: number;
+  previousVolume: number;
+  strengthDeltaPct: number | null;
+  volumeDeltaPct: number | null;
+  strengthStatus: ProgressStatus;
+  volumeStatus: ProgressStatus;
+  isBodyweightOnly: boolean;
+  history: ExerciseHistoryPoint[];
+}
+
+export interface MuscleRegionProgress {
+  id: MuscleRegionId;
+  label: string;
+  shortLabel: string;
+  side: "front" | "back";
+  currentSets: number;
+  previousSets: number;
+  currentVolume: number;
+  previousVolume: number;
+  strengthDeltaPct: number | null;
+  volumeDeltaPct: number | null;
+  strengthStatus: ProgressStatus;
+  volumeStatus: ProgressStatus;
+  matchedExercisesCount: number;
+  exercises: ExerciseProgressItem[];
+}
+
+export interface WorkoutMuscleProgress {
+  displayUnit: WeightUnit;
+  window: {
+    currentFrom: string;
+    currentTo: string;
+    previousFrom: string;
+    previousTo: string;
+  };
+  totals: {
+    strength: Record<ProgressStatus, number>;
+    volume: Record<ProgressStatus, number>;
+  };
+  hasAnyData: boolean;
+  regions: MuscleRegionProgress[];
 }
 

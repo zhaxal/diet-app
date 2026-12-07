@@ -32,6 +32,7 @@ import {
   getExerciseFullHistory,
   getExerciseSummariesBatch,
   getWorkoutMacroSummary,
+  getWorkoutMuscleProgress,
 } from "../workout-stats";
 import { WORKOUT_TEMPLATES } from "../workout-templates";
 import { lookupOrFetchBarcode, ProductServiceError, upsertProduct } from "../services/products";
@@ -57,6 +58,7 @@ import {
   searchArgSchema,
   suggestNextWorkoutSchema,
   weightArgsSchema,
+  workoutProgressSchema,
   workoutSummarySchema,
 } from "./schemas";
 
@@ -849,6 +851,49 @@ export async function callTool(
         lines.push("", "Recent Sessions:");
         for (const rw of summary.recentWorkouts.slice(0, 5)) {
           lines.push(`• ${rw.date} · ${rw.title}: ${rw.exercisesCount} exercises, ${rw.setsCount} sets, ${rw.volume.toLocaleString()} ${userUnit}`);
+        }
+      }
+
+      return lines.join("\n");
+    }
+
+    case "get_workout_progress": {
+      const { date: dateParam } = parsed.data as z.infer<typeof workoutProgressSchema>;
+      const progress = await getWorkoutMuscleProgress(userId, userUnit, tz, dateParam);
+
+      const fmtPct = (v: number | null, status: string) => {
+        if (v === null) return status === "baseline" ? "NEW" : "—";
+        const sign = v > 0 ? "+" : "";
+        return `${sign}${v}%`;
+      };
+
+      const lines: string[] = [
+        `# Weekly Muscle Progress (${progress.window.currentFrom}..${progress.window.currentTo} vs ${progress.window.previousFrom}..${progress.window.previousTo})`,
+      ];
+
+      if (!progress.hasAnyData) {
+        lines.push("No workouts logged in the last 14 days.");
+        return lines.join("\n");
+      }
+
+      const st = progress.totals.strength;
+      lines.push(
+        `Strength overview: ${st.up} up · ${st.flat} flat · ${st.down} down · ${st.baseline} new · ${st.idle} idle`,
+        "",
+        "By Muscle Region:",
+      );
+
+      for (const r of progress.regions) {
+        if (r.currentSets === 0 && r.previousSets === 0) continue;
+        lines.push(
+          `• ${r.label}: strength ${fmtPct(r.strengthDeltaPct, r.strengthStatus)}, volume ${fmtPct(r.volumeDeltaPct, r.volumeStatus)} (${r.currentSets} sets vs ${r.previousSets} prev)`,
+        );
+        for (const ex of r.exercises) {
+          const cur = ex.currentTopSet ?? "—";
+          const prev = ex.previousTopSet ?? "—";
+          lines.push(
+            `  - ${ex.name}: ${fmtPct(ex.strengthDeltaPct, ex.strengthStatus)} strength (${cur} vs ${prev})`,
+          );
         }
       }
 
