@@ -339,9 +339,15 @@ test("MCP handles ping, rejects prototype tool names cleanly, and rejects empty 
   const progText = await callTool(user.apiKey, "get_workout_progress", {
     date: "2026-09-14",
   });
-  assert.match(progText, /Weekly Muscle Progress/);
+  assert.match(progText, /Muscle Progress \(7d vs prior 7d/);
   assert.match(progText, /Chest:/);
   assert.match(progText, /Bench Press:/);
+
+  const progText30 = await callTool(user.apiKey, "get_workout_progress", {
+    days: 30,
+    date: "2026-09-14",
+  });
+  assert.match(progText30, /Muscle Progress \(30d vs prior 30d/);
 
   await prisma.workout.deleteMany({ where: { userId: user.id } });
   await prisma.exercise.deleteMany({ where: { userId: user.id } });

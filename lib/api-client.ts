@@ -423,9 +423,9 @@ export const api = {
       };
     }>(`/api/workouts/summary?days=${days}`),
 
-  getWorkoutProgress: (date?: string) =>
+  getWorkoutProgress: (days: number = 7, date?: string) =>
     request<{ progress: WorkoutMuscleProgress }>(
-      `/api/workouts/progress${date ? `?date=${encodeURIComponent(date)}` : ""}`,
+      `/api/workouts/progress?days=${days}${date ? `&date=${encodeURIComponent(date)}` : ""}`,
     ),
 
   importWorkouts: (data: {
@@ -557,6 +557,7 @@ export interface MuscleRegionProgress {
 }
 
 export interface WorkoutMuscleProgress {
+  periodDays: number;
   displayUnit: WeightUnit;
   window: {
     currentFrom: string;

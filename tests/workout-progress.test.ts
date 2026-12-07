@@ -106,6 +106,7 @@ test("getWorkoutMuscleProgress computes 7d vs prior 7d deltas, bodyweight fallba
       "2026-09-14",
     );
 
+    assert.equal(progress.periodDays, 7);
     assert.equal(progress.hasAnyData, true);
     assert.deepEqual(progress.window, {
       currentFrom: "2026-09-08",
@@ -151,6 +152,29 @@ test("getWorkoutMuscleProgress computes 7d vs prior 7d deltas, bodyweight fallba
     assert.equal(progress.totals.strength.down, 1);
     assert.equal(progress.totals.strength.baseline, 1);
     assert.equal(progress.totals.strength.idle, 6);
+
+    // 30d window: 2026-08-16..2026-09-14 vs prior 30d 2026-07-17..2026-08-15
+    const progress30 = await getWorkoutMuscleProgress(
+      user.id,
+      "kg",
+      "America/New_York",
+      "2026-09-14",
+      30,
+    );
+    assert.equal(progress30.periodDays, 30);
+    assert.deepEqual(progress30.window, {
+      currentFrom: "2026-08-16",
+      currentTo: "2026-09-14",
+      previousFrom: "2026-07-17",
+      previousTo: "2026-08-15",
+    });
+    const chest30 = progress30.regions.find((r) => r.id === "chest")!;
+    // Current 30d has 2026-09-02 (80kg x 8) + 2026-09-10 (85kg x 8) = 4 sets;
+    // Prior 30d has 2026-08-15 (75kg x 8) = 1 set -> +13.3% strength!
+    assert.equal(chest30.currentSets, 4);
+    assert.equal(chest30.previousSets, 1);
+    assert.equal(chest30.strengthStatus, "up");
+    assert.ok(chest30.strengthDeltaPct !== null && chest30.strengthDeltaPct > 10);
   } finally {
     await prisma.workout.deleteMany({ where: { userId: user.id } });
     await prisma.exercise.deleteMany({ where: { userId: user.id } });

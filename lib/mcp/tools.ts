@@ -858,8 +858,8 @@ export async function callTool(
     }
 
     case "get_workout_progress": {
-      const { date: dateParam } = parsed.data as z.infer<typeof workoutProgressSchema>;
-      const progress = await getWorkoutMuscleProgress(userId, userUnit, tz, dateParam);
+      const { days, date: dateParam } = parsed.data as z.infer<typeof workoutProgressSchema>;
+      const progress = await getWorkoutMuscleProgress(userId, userUnit, tz, dateParam, days);
 
       const fmtPct = (v: number | null, status: string) => {
         if (v === null) return status === "baseline" ? "NEW" : "—";
@@ -868,11 +868,11 @@ export async function callTool(
       };
 
       const lines: string[] = [
-        `# Weekly Muscle Progress (${progress.window.currentFrom}..${progress.window.currentTo} vs ${progress.window.previousFrom}..${progress.window.previousTo})`,
+        `# Muscle Progress (${days}d vs prior ${days}d: ${progress.window.currentFrom}..${progress.window.currentTo} vs ${progress.window.previousFrom}..${progress.window.previousTo})`,
       ];
 
       if (!progress.hasAnyData) {
-        lines.push("No workouts logged in the last 14 days.");
+        lines.push(`No workouts logged in the last ${days * 2} days.`);
         return lines.join("\n");
       }
 

@@ -350,6 +350,15 @@ Assisted Dips
   );
   assert.equal(badProg.status, 422);
 
+  for (const invalidDays of ["0", "abc", "181"]) {
+    const badDaysRes = await getWorkoutProgress(
+      request("GET", `/api/workouts/progress?days=${invalidDays}`, {
+        token: user.token,
+      }),
+    );
+    assert.equal(badDaysRes.status, 422);
+  }
+
   const okProg = await getWorkoutProgress(
     request("GET", `/api/workouts/progress?date=${today}`, {
       token: user.token,
@@ -357,10 +366,20 @@ Assisted Dips
   );
   assert.equal(okProg.status, 200);
   const { progress } = await okProg.json();
+  assert.equal(progress.periodDays, 7);
   assert.equal(progress.hasAnyData, true);
   assert.equal(progress.regions.length, 10);
   const triceps = progress.regions.find((r: { id: string }) => r.id === "triceps");
   assert.ok(triceps);
   assert.equal(triceps.currentSets, 1);
   assert.equal(triceps.strengthStatus, "baseline");
+
+  const okProg30 = await getWorkoutProgress(
+    request("GET", `/api/workouts/progress?days=30&date=${today}`, {
+      token: user.token,
+    }),
+  );
+  assert.equal(okProg30.status, 200);
+  const { progress: progress30 } = await okProg30.json();
+  assert.equal(progress30.periodDays, 30);
 });

@@ -209,6 +209,7 @@ export const workoutSummarySchema = z.object({
 });
 
 export const workoutProgressSchema = z.object({
+  days: z.coerce.number().int().min(1).max(180).optional().default(7),
   date: calendarDate.optional(),
 });
 
@@ -556,10 +557,11 @@ export const TOOLS = [
   },
   {
     name: "get_workout_progress",
-    description: "Get week-over-week progressive overload by muscle region (rolling 7 days vs prior 7 days), including strength (est. 1RM) % and volume % changes plus top sets per exercise.",
+    description: "Get period-over-period progressive overload by muscle region (rolling N days vs prior N days; default 7), including strength (est. 1RM) % and volume % changes plus top sets per exercise.",
     inputSchema: {
       type: "object",
       properties: {
+        days: { type: "integer", minimum: 1, maximum: 180, description: "Window width in days (default: 7)" },
         date: { type: "string", description: "Optional anchor date (YYYY-MM-DD) — defaults to today" },
       },
     },

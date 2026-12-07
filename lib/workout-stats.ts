@@ -453,6 +453,7 @@ export interface MuscleRegionProgress {
 }
 
 export interface WorkoutMuscleProgress {
+  periodDays: number;
   displayUnit: WeightUnit;
   window: {
     currentFrom: string;
@@ -535,21 +536,25 @@ function pickTopSet(
 }
 
 /**
- * Computes week-over-week muscle-region progressive overload (rolling 7d vs
- * prior 7d) plus 90-day per-exercise progression history for charts.
+ * Computes period-over-period muscle-region progressive overload (rolling
+ * `days` vs prior `days`, defaulting to 7d) plus per-exercise progression
+ * history for charts.
  */
 export async function getWorkoutMuscleProgress(
   userId: string,
   displayUnit: WeightUnit = "kg",
   timezone: string = "UTC",
   anchorDate?: string,
+  days: number = 7,
 ): Promise<WorkoutMuscleProgress> {
+  const periodDays = Math.max(1, Math.min(180, Math.floor(days)));
   const anchor = anchorDate ?? todayInTz(timezone);
-  const currentFrom = shiftCalendarDate(anchor, -6);
+  const currentFrom = shiftCalendarDate(anchor, -(periodDays - 1));
   const currentTo = anchor;
-  const previousFrom = shiftCalendarDate(anchor, -13);
-  const previousTo = shiftCalendarDate(anchor, -7);
-  const historyFrom = shiftCalendarDate(anchor, -89);
+  const previousFrom = shiftCalendarDate(anchor, -(periodDays * 2 - 1));
+  const previousTo = shiftCalendarDate(anchor, -periodDays);
+  const historyDays = Math.max(periodDays * 2, 90);
+  const historyFrom = shiftCalendarDate(anchor, -(historyDays - 1));
 
   const workouts = await prisma.workout.findMany({
     where: {
@@ -733,7 +738,7 @@ export async function getWorkoutMuscleProgress(
       acc.historyByDate.entries(),
     )
       .sort(([a], [b]) => a.localeCompare(b))
-      .slice(-12)
+      .slice(-20)
       .map(([date, h]) => ({
         date,
         topWeight: fromKg(h.topWeightKg, displayUnit),
@@ -857,6 +862,7 @@ export async function getWorkoutMuscleProgress(
   );
 
   return {
+    periodDays,
     displayUnit,
     window: {
       currentFrom,

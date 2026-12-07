@@ -20,6 +20,9 @@ interface WorkoutProgressCardProps {
   refreshTrigger?: number;
 }
 
+const PROGRESS_RANGES = [7, 30, 90] as const;
+type ProgressRange = (typeof PROGRESS_RANGES)[number];
+
 const shortDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, {
     month: "short",
@@ -54,10 +57,12 @@ function ExerciseProgressRow({
   exercise,
   metric,
   weightUnit,
+  periodDays,
 }: {
   exercise: ExerciseProgressItem;
   metric: ProgressMetric;
   weightUnit: string;
+  periodDays: number;
 }) {
   const deltaPct =
     metric === "strength" ? exercise.strengthDeltaPct : exercise.volumeDeltaPct;
@@ -93,13 +98,13 @@ function ExerciseProgressRow({
 
       <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-2xs text-ink-dim">
         <span>
-          This wk:{" "}
+          {periodDays === 7 ? "This wk:" : `Last ${periodDays}d:`}{" "}
           <span className="num font-medium text-ink">
             {exercise.currentTopSet ?? "—"}
           </span>
         </span>
         <span>
-          Last wk:{" "}
+          {periodDays === 7 ? "Last wk:" : `Prior ${periodDays}d:`}{" "}
           <span className="num text-ink-faint">
             {exercise.previousTopSet ?? "—"}
           </span>
@@ -190,6 +195,7 @@ export default function WorkoutProgressCard({
   const [data, setData] = useState<WorkoutMuscleProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadSeq, setReloadSeq] = useState(0);
+  const [range, setRange] = useState<ProgressRange>(7);
   const [metric, setMetric] = useState<ProgressMetric>("strength");
   const [userSelectedId, setUserSelectedId] = useState<MuscleRegionId | null>(
     null,
@@ -198,7 +204,7 @@ export default function WorkoutProgressCard({
   useEffect(() => {
     let cancelled = false;
     api
-      .getWorkoutProgress()
+      .getWorkoutProgress(range)
       .then((res) => {
         if (!cancelled) {
           setError(null);
@@ -210,7 +216,7 @@ export default function WorkoutProgressCard({
           setError(
             err instanceof Error
               ? err.message
-              : "Could not load weekly muscle progress",
+              : "Could not load muscle progress",
           );
         }
       });
@@ -218,7 +224,7 @@ export default function WorkoutProgressCard({
     return () => {
       cancelled = true;
     };
-  }, [refreshTrigger, weightUnit, reloadSeq]);
+  }, [range, refreshTrigger, weightUnit, reloadSeq]);
 
   if (error && !data) {
     return (
@@ -258,34 +264,42 @@ export default function WorkoutProgressCard({
       ? selectedRegion.strengthStatus
       : selectedRegion.volumeStatus;
 
+  const isUpdatingRange = data.periodDays !== range;
+
   return (
     <section
       aria-label="Weekly muscle progress"
-      className="motion-day-surface panel p-3 text-xs"
-      style={{ background: "var(--panel)", borderColor: "var(--line)" }}
+      className="motion-day-surface panel p-3 text-xs transition-opacity"
+      style={{
+        background: "var(--panel)",
+        borderColor: "var(--line)",
+        opacity: isUpdatingRange ? 0.72 : 1,
+      }}
     >
-      {/* Header + Strength/Volume Toggle */}
+      {/* Header + Range Selector */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h3 className="text-2xs font-semibold uppercase tracking-wider text-ink-dim">
-            Weekly Progress
+            Muscle Progress
           </h3>
-          <div className="text-2xs text-ink-faint">7d vs prior 7d</div>
+          <div className="num text-2xs text-ink-faint">
+            {data.periodDays}d vs prior {data.periodDays}d
+          </div>
         </div>
 
         <div
           className="inline-flex overflow-hidden rounded border shrink-0"
           style={{ borderColor: "var(--line)" }}
           role="group"
-          aria-label="Progress metric"
+          aria-label="Progress range"
         >
-          {(["strength", "volume"] as const).map((opt) => {
-            const active = metric === opt;
+          {PROGRESS_RANGES.map((r) => {
+            const active = range === r;
             return (
               <button
-                key={opt}
+                key={r}
                 type="button"
-                onClick={() => setMetric(opt)}
+                onClick={() => setRange(r)}
                 aria-pressed={active}
                 className="motion-segment border-r px-2.5 py-1 text-2xs font-semibold uppercase tracking-wider transition-colors last:border-r-0"
                 style={{
@@ -294,11 +308,39 @@ export default function WorkoutProgressCard({
                   color: active ? "var(--panel)" : "var(--ink-dim)",
                 }}
               >
-                {opt === "strength" ? "Strength" : "Volume"}
+                {r}d
               </button>
             );
           })}
         </div>
+      </div>
+
+      {/* Full-width Strength/Volume Toggle */}
+      <div
+        className="mt-2 flex w-full overflow-hidden rounded border"
+        style={{ borderColor: "var(--line)" }}
+        role="group"
+        aria-label="Progress metric"
+      >
+        {(["strength", "volume"] as const).map((opt) => {
+          const active = metric === opt;
+          return (
+            <button
+              key={opt}
+              type="button"
+              onClick={() => setMetric(opt)}
+              aria-pressed={active}
+              className="motion-segment flex-1 border-r px-2.5 py-1 text-2xs font-semibold uppercase tracking-wider transition-colors last:border-r-0"
+              style={{
+                borderColor: "var(--line)",
+                background: active ? "var(--ink)" : "transparent",
+                color: active ? "var(--panel)" : "var(--ink-dim)",
+              }}
+            >
+              {opt === "strength" ? "Strength" : "Volume"}
+            </button>
+          );
+        })}
       </div>
 
       {/* Immediate Verdict Strip */}
@@ -308,7 +350,9 @@ export default function WorkoutProgressCard({
       >
         {!data.hasAnyData ? (
           <span className="text-ink-faint">
-            Log workouts across two weeks to track muscle progress.
+            {data.periodDays === 7
+              ? "Log workouts across two weeks to track muscle progress."
+              : `Log workouts across two ${data.periodDays}-day windows to track muscle progress.`}
           </span>
         ) : comparedCount > 0 ? (
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
@@ -337,8 +381,9 @@ export default function WorkoutProgressCard({
           </div>
         ) : (
           <span className="text-ink-faint">
-            Building baseline — train these muscles again next week to see %
-            change.
+            {data.periodDays === 7
+              ? "Building baseline — train these muscles again next week to see % change."
+              : `Building baseline — log these muscles across the next ${data.periodDays}d to see % change.`}
           </span>
         )}
       </div>
@@ -384,12 +429,14 @@ export default function WorkoutProgressCard({
                 exercise={ex}
                 metric={metric}
                 weightUnit={weightUnit}
+                periodDays={data.periodDays}
               />
             ))}
           </div>
         ) : (
           <p className="mt-2 text-2xs text-ink-faint">
-            No {selectedRegion.label} sets logged in the last 14 days.
+            No {selectedRegion.label} sets logged in the last{" "}
+            {data.periodDays * 2} days.
           </p>
         )}
       </div>

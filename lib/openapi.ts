@@ -1075,8 +1075,15 @@ export function buildOpenApiDocument(baseUrl?: string) {
       "/workouts/progress": {
         get: {
           tags: ["Workouts"],
-          summary: "Weekly muscle-region progressive overload comparison (7d vs prior 7d) and lift histories",
+          summary: "Muscle-region progressive overload comparison (configurable period days vs prior period) and lift histories",
           parameters: [
+            {
+              name: "days",
+              in: "query",
+              required: false,
+              schema: { type: "integer", minimum: 1, maximum: 180, default: 7 },
+              description: "Comparison window width in days (1–180, default 7)",
+            },
             {
               name: "date",
               in: "query",
