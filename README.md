@@ -1,113 +1,42 @@
 # rationd
 
-A self-hosted calorie, macro, and gym workout tracker. Runs as a single Docker
-container with a SQLite database on your own storage — no third-party account,
-no data leaving your server. It works as an installable app on your phone (PWA)
-and can also be connected to an AI assistant (Claude, ChatGPT, etc.) so you can
-log food or workouts just by describing them.
+A self-hosted calorie, macro, and gym workout tracker running in a single Docker container on SQLite. Built as a phone-first PWA with a built-in MCP server and REST API so you and your AI assistant log to the same source of truth.
 
-## Features
+| Food & Macros | Workout Log | Weekly Muscle Progress |
+| :---: | :---: | :---: |
+| ![Food & Macros](docs/screenshots/food.png) | ![Workout Log](docs/screenshots/workout.png) | ![Weekly Muscle Progress](docs/screenshots/progress.png) |
 
-- **Food logging** — calories, protein, carbs, fat, fiber, sugar, sodium, grouped
-  by meal, with running totals against your daily goals
-- **Barcode scanning** — scan a product with your phone camera or a photo, or
-  save a nutrition label; scanned products are saved to your own catalog so
-  you never have to re-enter them
-- **Favorites & quick re-log** — repeat a meal or copy a previous day's entries
-  in a couple of taps
-- **Body weight tracking** with kg/lb and trend charts (7/30/90 days)
-- **Gym workout tracking** — log a session in plain text (e.g. `Bench Press` /
-  `- 80kg x 8`) and it's parsed into exercises and sets automatically, with
-  personal-record detection, per-exercise history, and workout summaries
-- **Works offline** — installs to your home screen and still opens (read-only)
-  without a network
-- **Light/dark theme**
-- **Multi-account** — each person who logs in only sees their own data, so it
-  can be shared with family without extra setup
-- **AI assistant integration** — connect any MCP-compatible assistant to log
-  meals or workouts in natural language, or scan a nutrition label photo and
-  have it saved automatically
+## Highlights
 
-## Self-hosting with Docker
+- **Food & macros** — calories, protein, carbs, fat, fiber, sugar, sodium, meal grouping, favorites, and barcode/nutrition-label scanning
+- **Plain-text workouts** — write sessions in Obsidian-style markdown (`Bench Press` / `- 85kg x 8`), parsed into sets, warmups, RPE, and `//` notes with a built-in rest timer
+- **Weekly muscle progress** — front/back body map showing 7-day vs. prior 7-day strength (est. 1RM) and volume changes with per-lift progression charts
+- **Body weight & trends** — kg/lb logging with 7/30/90-day and all-time averages
+- **AI assistant & API** — per-user MCP endpoint in Settings plus REST OpenAPI docs at `/api-docs`
+- **Single-box & offline-ready** — SQLite persistence, light/dark themes, and installable home-screen PWA
 
-This is the recommended way to run rationd.
+## Quick start (Docker)
 
 ```bash
 git clone <this-repo-url>
 cd diet-app
-cp .env.example .env
-# edit .env and set a long, random JWT_SECRET
+cp .env.example .env   # set a random JWT_SECRET (e.g. openssl rand -hex 32)
 docker compose up -d --build
 ```
 
-The app is served on port `3000` inside the container. The `docker-compose.yml`
-expects an external `coolify` network and exposes the port rather than
-publishing it, since it's meant to sit behind [Coolify](https://coolify.io/) or
-another reverse proxy — put a proxy (Coolify, Caddy, Traefik, nginx) in front
-of it for TLS and to publish it publicly. If you just want to try it locally,
-either add a proxy or temporarily change `expose` to `ports: ["3000:3000"]` in
-`docker-compose.yml`.
-
-Your database lives in the `diet_data` Docker volume, mounted at
-`/app/data/diet.db` inside the container — back that volume up and it's the
-entire app state. Database migrations run automatically on container start.
-
-### Configuration
-
-Set these as environment variables (or in `.env` for Compose):
+Data is stored in the `diet_data` volume (`/app/data/diet.db`) with automatic migrations and pre-migration snapshots. `docker-compose.yml` exposes port `3000` on an external `coolify` network for a reverse proxy (Coolify, Caddy, Traefik, nginx); for local testing, switch `expose` to `ports: ["3000:3000"]`.
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `JWT_SECRET` | yes | Long random string used to sign login sessions. Generate one with `openssl rand -hex 32`. |
-| `DATABASE_URL` | no | Defaults to `file:/app/data/diet.db`. Only change this if you're moving the database elsewhere. |
-| `INVITE_CODE` | no | Lets other people register. Unset (the default), nobody can sign up once the first account exists. Set it, and anyone who enters this code on the sign-up form can create an account. |
+| `JWT_SECRET` | yes | Secret for signing 30-day session cookies |
+| `DATABASE_URL` | no | SQLite path (defaults to `file:/app/data/diet.db`) |
+| `INVITE_CODE` | no | Required to register after the first account; unset closes sign-ups |
 
-### First run
+## AI assistant & API
 
-Open the app, register an account, and start logging. There's no separate
-admin setup — the first account you create is just a normal account.
+Copy your personal MCP connector URL from **Settings** into Claude, Cursor, ChatGPT, or any MCP client to log meals, scan labels, or track workouts in plain language. Interactive REST docs are served at `/api-docs`.
 
-Once that first account exists, the sign-up form closes: a stranger who finds
-your URL cannot create an account. To let someone else in, set `INVITE_CODE`
-to a phrase of your choosing, restart the container, and give them the phrase;
-remove it again to close the door. Repeated wrong passwords, invite codes or
-API keys from one address are refused for 15 minutes.
-
-### Updating
-
-```bash
-git pull
-docker compose up -d --build
-```
-
-Existing data in the `diet_data` volume is untouched; pending database
-migrations are applied automatically when the container restarts. Before a
-pending migration runs, the container writes a snapshot of the database to
-`/app/data/backups/` and keeps the newest five. That guards against a migration
-going wrong; it is on the same volume, so it is not a substitute for backing
-the volume up. If a needed snapshot cannot be written the container refuses to
-start — set `SKIP_DB_BACKUP=1` to start anyway.
-
-`GET /api/health` answers `{"ok":true}` while the app can read its database,
-and the image's Docker healthcheck polls it.
-
-## Installing it on your phone
-
-Open the site in your phone's browser and use "Add to Home Screen" (iOS
-Safari) or "Install app" (Android Chrome). It then behaves like a normal app —
-full screen, its own icon, and it still opens if you're offline (today's data
-is cached on the device; saving new entries does still need a connection).
-
-## Connecting an AI assistant
-
-In Settings, copy your personal connector URL. Add it to any assistant that
-supports MCP (Claude, Cursor, Windsurf, ChatGPT, etc.) and you can then just
-tell it things like "log 200g of chicken and rice for lunch" or paste a photo
-of a nutrition label or a workout note, and it'll save it to your account.
-There's also a plain REST API with interactive documentation at `/api-docs` if
-you'd rather integrate something yourself.
-
-## Running it for development
+## Development
 
 ```bash
 npm install
@@ -118,16 +47,3 @@ npm run dev
 ```
 
 Open <http://localhost:3000>.
-
-Built with Next.js, Prisma, and SQLite. See `AGENTS.md` and `DESIGN.md` for
-notes on the app's internals if you're looking to modify it.
-
-## Notes
-
-- SQLite is used by design — this is meant for one person or a small household
-  on a single server, not a multi-tenant SaaS. Moving to Postgres is possible
-  (change the `datasource` in `prisma/schema.prisma`) but isn't necessary for
-  normal self-hosted use.
-- Your data is yours: everything lives in one SQLite file in the Docker
-  volume, and export endpoints exist for both food entries and workouts if you
-  ever want a copy.
