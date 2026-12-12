@@ -1,61 +1,38 @@
-// Runs the unit tests against throwaway SQLite databases.
-//
-// The suite used to open whatever DATABASE_URL pointed at, which in practice
-// was the developer's own dev.db: test accounts were written next to real ones,
-// and a test that needs "no accounts exist yet" could not be written at all.
-//
-// Here the migrations are applied once to a template file, and tests/setup.mjs
-// gives every test process its own copy of it. Nothing outside the temporary
-// directory is read or written, and the directory is removed afterwards.
-//
-//   npm test                         run everything
-//   npm test -- tests/time.test.ts   run one file
-
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const dir = mkdtempSync(join(tmpdir(), "rationd-test-"));
-const template = join(dir, "template.db");
-let status = 1;
+const tempDir = mkdtempSync(join(tmpdir(), "rationd-test-"));
+const templateDb = join(tempDir, "template.db");
+const env = {
+  ...process.env,
+  DATABASE_URL: `file:${templateDb}`,
+  BETTER_AUTH_SECRET: "test-only-secret-32-chars-minimum",
+};
 
 try {
-  const migrate = spawnSync(
-    process.execPath,
-    ["node_modules/prisma/build/index.js", "migrate", "deploy"],
-    {
-      env: { ...process.env, DATABASE_URL: `file:${template}` },
-      encoding: "utf8",
-    },
-  );
-  if (migrate.status !== 0) {
-    process.stderr.write(migrate.stdout ?? "");
-    process.stderr.write(migrate.stderr ?? "");
-    throw new Error("Could not prepare the test database");
-  }
+  execFileSync("npx", ["tsx", "scripts/migrate.ts"], { env, stdio: "inherit" });
 
-  const files = process.argv.slice(2);
+  const requested = process.argv.slice(2);
+  const files =
+    requested.length > 0
+      ? requested
+      : readdirSync("tests")
+          .filter((f) => f.endsWith(".test.ts"))
+          .sort()
+          .map((f) => join("tests", f));
+
   const run = spawnSync(
     process.execPath,
-    [
-      "--import",
-      "tsx",
-      "--import",
-      "./tests/setup.mjs",
-      "--test",
-      ...(files.length ? files : ["tests/*.test.ts"]),
-    ],
+    ["--import", "tsx", "--import", "./tests/setup.mjs", "--test", ...files],
     {
-      env: { ...process.env, TEST_DB_DIR: dir, TEST_DB_TEMPLATE: template },
+      env: { ...env, TEST_DB_TEMPLATE: templateDb, TEST_DB_DIR: tempDir },
       stdio: "inherit",
     },
   );
-  status = run.status ?? 1;
-} catch (err) {
-  console.error(err instanceof Error ? err.message : err);
-} finally {
-  rmSync(dir, { recursive: true, force: true });
-}
 
-process.exit(status);
+  process.exitCode = run.status ?? 1;
+} finally {
+  rmSync(tempDir, { recursive: true, force: true });
+}

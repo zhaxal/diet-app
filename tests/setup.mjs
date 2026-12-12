@@ -1,22 +1,16 @@
-// Preloaded into every test process by scripts/test.mjs, before any test file
-// (and therefore before lib/prisma or lib/auth) is imported.
-//
-// Each process gets a private copy of the migrated template database, so tests
-// in different files cannot see each other's rows and a test may assume the
-// database starts empty.
-
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 
-const { TEST_DB_DIR, TEST_DB_TEMPLATE } = process.env;
+const template = process.env.TEST_DB_TEMPLATE;
+const dir = process.env.TEST_DB_DIR;
 
-if (!TEST_DB_DIR || !TEST_DB_TEMPLATE) {
-  // Refuse to fall through to the DATABASE_URL in .env: that is a real database.
-  throw new Error("Run the tests with `npm test`, which prepares a throwaway database.");
+if (!template || !dir) {
+  throw new Error("Run tests via `npm test` so each worker gets an isolated SQLite DB.");
 }
 
-const db = join(TEST_DB_DIR, `test-${process.pid}.db`);
-copyFileSync(TEST_DB_TEMPLATE, db);
+const dbPath = join(dir, `test-${process.pid}.db`);
+copyFileSync(template, dbPath);
 
-process.env.DATABASE_URL = `file:${db}`;
-process.env.JWT_SECRET = "test-only-secret";
+process.env.DATABASE_URL = `file:${dbPath}`;
+process.env.BETTER_AUTH_SECRET = "test-only-secret-32-chars-minimum";
+delete process.env.INVITE_CODE;
